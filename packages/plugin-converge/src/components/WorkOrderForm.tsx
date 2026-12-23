@@ -9,6 +9,7 @@ import {
   useSubmitWorkOrder,
   useWorkOrderOptions,
 } from '../api/queries';
+import { formatUsd, parseUsdToCents } from '../utils/money';
 import { AutonomyTier, Priority } from '../gen/converge/v1/converge_pb';
 
 const TIERS = [
@@ -25,18 +26,6 @@ const PRIORITIES = [
 ] as const;
 
 const MAX_REPO_SUGGESTIONS = 5;
-
-export function formatUsd(cents: number): string {
-  return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
-}
-
-/** Parses a positive dollar amount into cents, or returns null. */
-export function parseUsdToCents(raw: string): number | null {
-  const value = raw.trim();
-  if (!/^\d{1,6}(\.\d{1,2})?$/.test(value)) return null;
-  const cents = Math.round(Number(value) * 100);
-  return cents > 0 ? cents : null;
-}
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   const theme = useTheme();
@@ -216,8 +205,6 @@ export function WorkOrderForm() {
 
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-      <Text style={[styles.sectionTitle, { color: theme.text }]}>Submit Work Order</Text>
-
       <Field label="Repository">
         <TextInput
           value={repo}
@@ -225,11 +212,11 @@ export function WorkOrderForm() {
             setRepo(value);
             setRepoPicked(false);
           }}
-          placeholder="Repository path"
+          placeholder="Search or paste a repository path"
           placeholderTextColor={theme.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel="Work order repository path"
+          accessibilityLabel="Repository"
           style={inputStyle}
         />
         {suggestions.map((r) => (
@@ -258,7 +245,7 @@ export function WorkOrderForm() {
           placeholder="Team"
           placeholderTextColor={theme.textMuted}
           autoCapitalize="none"
-          accessibilityLabel="Work order team"
+          accessibilityLabel="Team"
           style={inputStyle}
         />
       </Field>
@@ -268,10 +255,10 @@ export function WorkOrderForm() {
           {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={intent}
           onChangeText={setIntent}
-          placeholder="Intent summary"
+          placeholder="For example: add unit tests for the date helpers, with CI green"
           placeholderTextColor={theme.textMuted}
           multiline
-          accessibilityLabel="Work order intent summary"
+          accessibilityLabel="Task instructions"
           style={[...inputStyle, styles.textarea]}
         />
       </Field>
@@ -315,7 +302,7 @@ export function WorkOrderForm() {
             placeholder="No limit set"
             placeholderTextColor={theme.textMuted}
             keyboardType="decimal-pad"
-            accessibilityLabel="Work order budget limit in US dollars"
+            accessibilityLabel="Budget limit in US dollars"
             style={[...inputStyle, styles.budget]}
           />
           {budgetError ? (
@@ -353,7 +340,7 @@ export function WorkOrderForm() {
               placeholder="Tenant ID (optional)"
               placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
-              accessibilityLabel="Work order tenant ID"
+              accessibilityLabel="Tenant ID"
               style={inputStyle}
             />
           </Field>
@@ -364,7 +351,7 @@ export function WorkOrderForm() {
               placeholder="Data region"
               placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
-              accessibilityLabel="Work order data region"
+              accessibilityLabel="Data region"
               style={inputStyle}
             />
           </Field>
@@ -375,7 +362,7 @@ export function WorkOrderForm() {
               onChangeText={setSource}
               placeholder="Source reference (optional)"
               placeholderTextColor={theme.textMuted}
-              accessibilityLabel="Work order source reference"
+              accessibilityLabel="Source reference"
               style={inputStyle}
             />
           </Field>
@@ -387,13 +374,13 @@ export function WorkOrderForm() {
               placeholder="Command override (optional)"
               placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
-              accessibilityLabel="Work order command override"
+              accessibilityLabel="Command override"
               style={inputStyle}
             />
           </Field>
           <View style={styles.row}>
-            <Checkbox label="Codemod Only" checked={codemodOnly} onChange={setCodemodOnly} />
-            <Checkbox label="Allow Auto-Merge" checked={autoMerge} onChange={setAutoMerge} />
+            <Checkbox label="Run the command only, without an agent" checked={codemodOnly} onChange={setCodemodOnly} />
+            <Checkbox label="Merge without review when the checks pass" checked={autoMerge} onChange={setAutoMerge} />
           </View>
         </>
       ) : null}
@@ -405,7 +392,7 @@ export function WorkOrderForm() {
         style={[styles.btn, { backgroundColor: ready ? theme.primary : theme.border }]}
       >
         <Text style={{ color: ready ? theme.primaryText : theme.text, fontWeight: '700' }}>
-          {submitWorkOrder.isPending ? 'Submitting...' : 'Submit Work Order'}
+          {submitWorkOrder.isPending ? 'Starting...' : 'Start task'}
         </Text>
       </Pressable>
       {error ? (
@@ -422,7 +409,7 @@ export function WorkOrderForm() {
           onPress={() => router.push(`/runs/${encodeURIComponent(lastWorkflowId)}` as never)}
         >
           <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 13 }}>
-            Dispatched workflow: {lastWorkflowId} →
+            Task started. Open {lastWorkflowId} →
           </Text>
         </Pressable>
       ) : null}
@@ -432,7 +419,6 @@ export function WorkOrderForm() {
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 14 },
-  sectionTitle: { fontSize: 16, fontWeight: '700' },
   field: { gap: 6 },
   label: { fontSize: 13, fontWeight: '600' },
   meta: { fontSize: 12 },

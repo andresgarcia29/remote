@@ -443,6 +443,7 @@ const server = http.createServer((req, res) => {
     rel === 'floor' ||
     rel === 'catalog' ||
     rel === 'ops' ||
+    rel === 'new-task' ||
     rel === 'pair' ||
     /^missions\/[^/.]+$/.test(rel) ||
     /^runs\/[^/.]+$/.test(rel)
@@ -536,10 +537,19 @@ try {
     report.cspViolations.push(...cur);
   };
 
-  // 1. Inbox + CellSwitcher + QrPairModal
+  const screenshot = async (name) => {
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/${name}-${engineName}.png` });
+    }
+  };
+
+  // 1. Runs (home) + Inbox + CellSwitcher + QrPairModal
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(400);
+  report.checks.homeIsRuns = new URL(page.url()).pathname.endsWith('/floor');
+  await page.getByRole('tab', { name: 'To review' }).click();
   await page.waitForTimeout(700);
-  report.checks.inboxLoaded = (await page.textContent('body')).includes('Action Inbox');
+  report.checks.inboxLoaded = (await page.textContent('body')).includes('Runs that need your approval');
   await runAxe(page, 'desktop-inbox');
 
   await page.getByLabel('Region: US (dev). Switch cell.').click();
@@ -558,7 +568,7 @@ try {
   await page.getByRole('button', { name: 'Close Connect Phone dialog' }).click();
 
   // 2. Missions + Templates
-  await page.getByRole('tab', { name: 'Missions' }).click();
+  await page.getByRole('tab', { name: 'Projects' }).click();
   await page.waitForTimeout(400);
   report.checks.missionsAndTemplates = (await page.textContent('body')).includes('Security Patch');
   await runAxe(page, 'desktop-missions');
@@ -596,8 +606,9 @@ try {
   await collectCsp();
   await page.goto(`${baseUrl}floor`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);
+  await screenshot('runs');
   await runAxe(page, 'desktop-floor');
-  await page.getByRole('tab', { name: 'Catalog' }).click();
+  await page.getByRole('tab', { name: 'Repositories' }).click();
   await page.waitForTimeout(300);
   await runAxe(page, 'desktop-catalog');
 
@@ -628,38 +639,44 @@ try {
   report.checks.visualComparatorRendered = (await page.textContent('body')).includes('Visual Comparator');
   await runAxe(page, 'desktop-run-workbench');
 
-  // 5. Ops (Kill switches, Submit Work Order, Connected OAuth)
+  // 5. Ops (Kill switches, Connected accounts)
   await collectCsp();
   await page.goto(`${baseUrl}ops`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   const opsText = await page.textContent('body');
   report.checks.opsParity =
-    opsText.includes('Operations & Audit') &&
-    opsText.includes('Submit Work Order') &&
-    opsText.includes('Connected OAuth Accounts') &&
+    opsText.includes('Verify the audit log') &&
+    opsText.includes('Connected accounts') &&
     opsText.includes('gitlab') &&
     opsText.includes('Connected (auto-refresh)') &&
     opsText.includes('Connect Figma');
+  await runAxe(page, 'desktop-ops');
+
+  // 5b. New task
+  await page.getByRole('button', { name: 'New task' }).click();
+  await page.waitForTimeout(400);
   await page.getByRole('radio', { name: 'Gemini 3.1 Pro' }).click();
   await page.getByRole('radio', { name: 'High' }).click();
   report.checks.workOrderOptions =
     (await page.getByRole('radio', { name: 'High' }).getAttribute('aria-checked')) === 'true' &&
     (await page.getByRole('radio', { name: 'Medium' }).count()) === 0 &&
-    (await page.getByLabel('Work order budget limit in US dollars').inputValue()) === '15';
+    (await page.getByLabel('Budget limit in US dollars').inputValue()) === '15';
   await page.getByRole('button', { name: 'Advanced options' }).click();
-  if (process.env.E2E_SCREENSHOT_DIR) {
-    await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/ops-${engineName}.png`, fullPage: true });
-  }
-  await runAxe(page, 'desktop-ops');
+  await screenshot('new-task');
+  await runAxe(page, 'desktop-new-task');
 
   // 6. Mobile viewport check on Ops & Inbox
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  await runAxe(page, 'mobile-new-task');
+  await page.goto(`${baseUrl}ops`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(300);
   await runAxe(page, 'mobile-ops');
 
   await collectCsp();
   await page.goto(`${baseUrl}inbox`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);
+  await screenshot('mobile-inbox');
   await runAxe(page, 'mobile-inbox');
 
   await collectCsp();

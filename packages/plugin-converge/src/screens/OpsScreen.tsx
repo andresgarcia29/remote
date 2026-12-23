@@ -16,7 +16,6 @@ import {
 } from '../api/queries';
 import { SlideToConfirm } from '@divergedev/remote-core';
 import { useTheme } from '@divergedev/remote-core';
-import { WorkOrderForm } from '../components/WorkOrderForm';
 
 function oauthStatusMeta(raw: string): { status: string; label: string; tone: 'ok' | 'warn' | 'err' } {
   switch (raw) {
@@ -134,11 +133,11 @@ export default function OpsScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
-        Operations & Audit
+        Administration
       </Text>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Emergency Kill Switches</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Pause the factory</Text>
         <Text style={{ color: theme.textMuted, fontSize: 13 }}>
           Factory: {flags?.paused ? 'PAUSED' : 'ACTIVE'} · Auto-Merge:{' '}
           {flags?.autoMergePaused ? 'PAUSED' : 'ACTIVE'} · Canary Breaker:{' '}
@@ -193,7 +192,7 @@ export default function OpsScreen() {
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Verify WORM Audit Chain</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Verify the audit log</Text>
         <View style={styles.fieldRow}>
           <TextInput
             value={auditDate}
@@ -240,7 +239,7 @@ export default function OpsScreen() {
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Explain Authorization</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Check a permission</Text>
         <TextInput
           value={expAction}
           onChangeText={setExpAction}
@@ -320,12 +319,10 @@ export default function OpsScreen() {
         {expResult ? <Text style={{ color: theme.text, fontSize: 13 }}>{expResult}</Text> : null}
       </View>
 
-      <WorkOrderForm />
-
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.headerRow}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Connected OAuth Accounts{oauthData?.dataRegion ? ` (${oauthData.dataRegion})` : ''}
+            Connected accounts{oauthData?.dataRegion ? ` (${oauthData.dataRegion})` : ''}
           </Text>
           <Pressable
             accessibilityRole="button"
