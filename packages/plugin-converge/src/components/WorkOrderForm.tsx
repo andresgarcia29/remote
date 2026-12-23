@@ -27,12 +27,13 @@ const PRIORITIES = [
 const MAX_REPO_SUGGESTIONS = 5;
 
 export function formatUsd(cents: number): string {
+  if (!Number.isFinite(cents)) return '0';
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
 }
 
 /** Parses a positive dollar amount into cents, or returns null. */
 export function parseUsdToCents(raw: string): number | null {
-  const value = raw.trim();
+  const value = raw.trim().replace(/^\$\s*/, '');
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(value)) return null;
   const cents = Math.round(Number(value) * 100);
   return cents > 0 ? cents : null;
@@ -121,7 +122,7 @@ export function WorkOrderForm() {
   const theme = useTheme();
   const router = useRouter();
   const { data: identity } = useCallerIdentity();
-  const { data: options, isError: optionsFailed } = useWorkOrderOptions();
+  const { data: options, isLoading: optionsLoading, isError: optionsFailed } = useWorkOrderOptions();
   const submitWorkOrder = useSubmitWorkOrder();
 
   const [repo, setRepo] = useState('');
@@ -141,20 +142,36 @@ export function WorkOrderForm() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [lastWorkflowId, setLastWorkflowId] = useState('');
   const [error, setError] = useState('');
+  const autoFilledMetaRef = useRef<{ tenant: boolean; region: boolean }>({ tenant: false, region: false });
   // A retry of the same order reuses its run id, so it cannot start a second run.
   const attemptRef = useRef<{ payloadKey: string; runId: string }>({
     payloadKey: '',
     runId: generateWorkOrderRunId(),
   });
 
-  const { data: repos = [] } = useCatalogRepos(repo.trim());
-  const suggestions = repoPicked || !repo.trim() ? [] : repos.slice(0, MAX_REPO_SUGGESTIONS);
+  const trimmedRepo = repo.trim();
+  const { data: repos = [] } = useCatalogRepos('', { enabled: !repoPicked && Boolean(trimmedRepo) });
+  const repoNeedle = trimmedRepo.toLowerCase();
+  const suggestions =
+    repoPicked || !repoNeedle
+      ? []
+      : repos
+          .filter(
+            (r) =>
+              r.repoPath.toLowerCase().includes(repoNeedle) || r.team.toLowerCase().includes(repoNeedle),
+          )
+          .slice(0, MAX_REPO_SUGGESTIONS);
 
   const models = options?.models ?? [];
-  const selected =
-    models.find((m) => m.efforts.some((e) => e.model === (chosenModel ?? options?.defaultModel))) ?? models[0];
-  const effort =
-    selected?.efforts.find((e) => e.model === (chosenModel ?? options?.defaultModel)) ?? selected?.efforts[0];
+  const hasModelEffort = (target: string | null | undefined) =>
+    Boolean(target && models.some((m) => m.efforts.some((e) => e.model === target)));
+  const activeModelName = hasModelEffort(chosenModel)
+    ? chosenModel!
+    : hasModelEffort(options?.defaultModel)
+      ? options!.defaultModel
+      : undefined;
+  const selected = models.find((m) => m.efforts.some((e) => e.model === activeModelName)) ?? models[0];
+  const effort = selected?.efforts.find((e) => e.model === activeModelName) ?? selected?.efforts[0];
 
   const pickModel = (id: string) => {
     const next = models.find((m) => m.id === id);
@@ -167,22 +184,35 @@ export function WorkOrderForm() {
   const submitHint = capabilities?.elevationHints?.['task:submit'] ?? '';
   const maxBudget = capabilities?.maxBudgetCentsUsd ?? 0;
   const defaultBudget = options?.defaultBudgetCentsUsd ?? 0;
+  const initialBudgetCents =
+    defaultBudget > 0 ? (maxBudget > 0 ? Math.min(defaultBudget, maxBudget) : defaultBudget) : 0;
 
-  const budgetText = typedBudget ?? (defaultBudget > 0 ? formatUsd(defaultBudget) : '');
+  const budgetText = typedBudget ?? (initialBudgetCents > 0 ? formatUsd(initialBudgetCents) : '');
   const budgetCents = parseUsdToCents(budgetText);
   let budgetError = '';
   if (!codemodOnly && budgetText.trim() && budgetCents === null) {
     budgetError = 'Enter an amount in US dollars, for example 15 or 7.50.';
   } else if (!codemodOnly && budgetCents !== null && maxBudget > 0 && budgetCents > maxBudget) {
     budgetError = `Your role allows up to $${formatUsd(maxBudget)} per task.`;
+  } else if (!codemodOnly && !budgetText.trim() && maxBudget > 0 && defaultBudget > maxBudget) {
+    budgetError = `Your role allows up to $${formatUsd(maxBudget)} per task.`;
   }
 
-  const ready = canSubmit && Boolean(repo.trim() && team.trim() && intent.trim()) && !budgetError;
+  const hasAgentSelection = Boolean(selected?.driver?.trim() && effort?.model?.trim());
+  const ready =
+    canSubmit &&
+    Boolean(trimmedRepo && team.trim() && intent.trim()) &&
+    !budgetError &&
+    (codemodOnly || (!optionsLoading && !optionsFailed && hasAgentSelection));
 
   const submit = async () => {
+    if (!ready || submitWorkOrder.isPending) {
+      return;
+    }
     setError('');
+    setLastWorkflowId('');
     const payload = {
-      repoPath: repo.trim(),
+      repoPath: trimmedRepo,
       team: team.trim(),
       tenantId: tenant.trim(),
       dataRegion: region.trim(),
@@ -224,6 +254,14 @@ export function WorkOrderForm() {
           onChangeText={(value) => {
             setRepo(value);
             setRepoPicked(false);
+            if (autoFilledMetaRef.current.tenant) {
+              setTenant('');
+              autoFilledMetaRef.current.tenant = false;
+            }
+            if (autoFilledMetaRef.current.region) {
+              setRegion('');
+              autoFilledMetaRef.current.region = false;
+            }
           }}
           placeholder="Repository path"
           placeholderTextColor={theme.textMuted}
@@ -243,6 +281,7 @@ export function WorkOrderForm() {
               setTeam(r.team);
               setTenant(r.tenantId);
               setRegion(r.dataRegion);
+              autoFilledMetaRef.current = { tenant: true, region: true };
             }}
             style={[styles.suggestion, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
           >
@@ -298,21 +337,29 @@ export function WorkOrderForm() {
           ) : null}
         </>
       ) : null}
+      {!codemodOnly && optionsLoading && !options ? (
+        <Text style={[styles.meta, { color: theme.textMuted }]}>Loading available models...</Text>
+      ) : null}
       {!codemodOnly && optionsFailed ? (
         <Text accessibilityRole="alert" style={{ color: theme.warnText, fontSize: 12 }}>
           The model list could not be loaded, so an agent cannot be selected.
+        </Text>
+      ) : null}
+      {!codemodOnly && !optionsLoading && !optionsFailed && !hasAgentSelection ? (
+        <Text accessibilityRole="alert" style={{ color: theme.warnText, fontSize: 12 }}>
+          No models are configured on this cell, so an agent cannot be selected.
         </Text>
       ) : null}
 
       {!codemodOnly ? (
         <Field
           label="Budget limit (USD)"
-          hint={maxBudget > 0 ? `Your role allows up to $${formatUsd(maxBudget)} per task.` : undefined}
+          hint={!budgetError && maxBudget > 0 ? `Your role allows up to $${formatUsd(maxBudget)} per task.` : undefined}
         >
           <TextInput
             value={budgetText}
             onChangeText={setTypedBudget}
-            placeholder="No limit set"
+            placeholder={defaultBudget > 0 ? `Default ($${formatUsd(defaultBudget)})` : 'No limit set'}
             placeholderTextColor={theme.textMuted}
             keyboardType="decimal-pad"
             accessibilityLabel="Work order budget limit in US dollars"
@@ -349,7 +396,10 @@ export function WorkOrderForm() {
           <Field label="Tenant ID">
             <TextInput
               value={tenant}
-              onChangeText={setTenant}
+              onChangeText={(value) => {
+                autoFilledMetaRef.current.tenant = false;
+                setTenant(value);
+              }}
               placeholder="Tenant ID (optional)"
               placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
@@ -360,7 +410,10 @@ export function WorkOrderForm() {
           <Field label="Data region">
             <TextInput
               value={region}
-              onChangeText={setRegion}
+              onChangeText={(value) => {
+                autoFilledMetaRef.current.region = false;
+                setRegion(value);
+              }}
               placeholder="Data region"
               placeholderTextColor={theme.textMuted}
               autoCapitalize="none"

@@ -257,13 +257,13 @@ export function useLeases() {
   });
 }
 
-export function useCatalogRepos(query = '') {
+export function useCatalogRepos(query = '', options?: { enabled?: boolean }) {
   const client = useConvergeClient();
   const prefix = useCellQueryKeyPrefix();
 
   return useQuery({
     queryKey: ['catalogRepos', ...prefix, query],
-    enabled: Boolean(client),
+    enabled: Boolean(client) && (options?.enabled ?? true),
     queryFn: async () => {
       const res = await client!.listCatalogRepos({ query });
       return res.repos;
@@ -481,6 +481,7 @@ export function useSubmitWorkOrder() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['inbox'] });
+      void qc.invalidateQueries({ queryKey: ['factorySummary'] });
     },
     onError,
   });
@@ -611,6 +612,7 @@ export function useEscalateRun() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['inbox'] });
+      void qc.invalidateQueries({ queryKey: ['factorySummary'] });
     },
     onError,
   });
