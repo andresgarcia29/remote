@@ -55,14 +55,18 @@ export default function PairScreen() {
       const payload = parsePairingInput(raw, { isDev: __DEV__ });
       const cell = await discoverCellConfig(payload, globalThis.fetch, { isDev: __DEV__ });
       const normRegion = cell.cellRegion.trim().toLowerCase();
+      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
       const conflict = useSessionStore
         .getState()
         .pairedCells.find(
-          (c) => c.apiBaseUrl !== cell.apiBaseUrl && c.cellRegion.trim().toLowerCase() === normRegion,
+          (c) =>
+            c.apiBaseUrl !== cell.apiBaseUrl &&
+            (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
+            c.cellRegion.trim().toLowerCase() === normRegion,
         );
       if (conflict) {
         throw new Error(
-          `Region "${normRegion}" is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
+          `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
         );
       }
       if (__DEV__ && devToken.trim() && isLoopbackHost(new URL(cell.apiBaseUrl).hostname)) {
@@ -93,9 +97,12 @@ export default function PairScreen() {
         setPendingCell(null);
         return;
       }
-      addOrUpdateCell(pendingCell, qc, true);
+      const isDiverge = (pendingCell.plane ?? 'converge').trim().toLowerCase() === 'diverge';
+      const hasConvergeCell = useSessionStore.getState().getActiveCellForPlane('converge') !== null;
+      const shouldActivate = !isDiverge || !hasConvergeCell;
+      addOrUpdateCell(pendingCell, qc, shouldActivate);
       setPendingCell(null);
-      router.replace('/(tabs)/inbox');
+      router.replace((isDiverge ? '/p/diverge/hub' : '/(tabs)/inbox') as never);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -291,8 +298,9 @@ export default function PairScreen() {
                     accessibilityLabel={`Switch to ${cell.displayName}`}
                     disabled={busy}
                     onPress={() => {
+                      const isDiverge = (cell.plane ?? 'converge').trim().toLowerCase() === 'diverge';
                       switchCell(cell.apiBaseUrl, qc);
-                      router.replace('/(tabs)/inbox');
+                      router.replace((isDiverge ? '/p/diverge/hub' : '/(tabs)/inbox') as never);
                     }}
                     style={[styles.secondaryBtn, { borderColor: busy ? theme.border : theme.primary, opacity: busy ? 0.5 : 1 }]}
                   >

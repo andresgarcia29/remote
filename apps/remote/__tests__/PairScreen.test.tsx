@@ -199,4 +199,64 @@ describe('PairScreen anti-phishing trust confirmation', () => {
     expect(useSessionStore.getState().pairedCells).toHaveLength(1);
     expect(mockReplace).not.toHaveBeenCalled();
   });
+
+  it('preserves active Converge cell and routes to Diverge hub when pairing a Diverge cell', async () => {
+    const existingConverge = {
+      id: 'https://converge.example.com',
+      plane: 'converge',
+      apiBaseUrl: 'https://converge.example.com',
+      webBaseUrl: 'https://converge-web.example.com',
+      universalLinkHost: 'events.example.com',
+      issuer: 'https://id.example.com',
+      mobileClientId: 'converge-mobile',
+      scopes: ['openid'],
+      redirectUri: 'https://events.example.com/auth/mobile/callback',
+      cellRegion: 'us',
+      displayName: 'Converge US',
+    };
+    useSessionStore.setState({
+      pairedCells: [existingConverge],
+      activeCellUrl: existingConverge.apiBaseUrl,
+      sessionEpoch: 1,
+    });
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        plane: 'diverge',
+        oidcEnabled: true,
+        issuerUrl: 'https://id.example.com',
+        cliClientId: 'diverge-cli',
+        apiBaseUrl: 'https://diverge.example.com',
+        cellRegion: 'us',
+        displayName: 'Diverge US',
+      }),
+    }) as unknown as typeof fetch;
+    (authAdapter.signIn as jest.Mock).mockResolvedValueOnce(undefined);
+
+    const qc = new QueryClient();
+    const view = await render(
+      <QueryClientProvider client={qc}>
+        <PairScreen />
+      </QueryClientProvider>,
+    );
+
+    await fireEvent.changeText(
+      view.getByLabelText('Pairing JSON or API URL'),
+      'https://diverge.example.com',
+    );
+    await fireEvent.press(view.getByLabelText('Discover and connect cell'));
+    await waitFor(() => {
+      expect(view.getByLabelText('Trust & Sign In')).toBeTruthy();
+    });
+    await fireEvent.press(view.getByLabelText('Trust & Sign In'));
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/p/diverge/hub');
+    });
+    expect(useSessionStore.getState().activeCellUrl).toBe(existingConverge.apiBaseUrl);
+    expect(useSessionStore.getState().pairedCells).toHaveLength(2);
+    expect(useSessionStore.getState().getActiveCellForPlane('diverge')?.apiBaseUrl).toBe(
+      'https://diverge.example.com',
+    );
+  });
 });

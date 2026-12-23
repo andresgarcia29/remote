@@ -26,6 +26,8 @@
       "^@divergedev/remote-core/(.*)$": "<rootDir>/../../packages/core/src/$1",
       "^@divergedev/remote-plugin-converge$": "<rootDir>/../../packages/plugin-converge/src/index.ts",
       "^@divergedev/remote-plugin-converge/(.*)$": "<rootDir>/../../packages/plugin-converge/src/$1",
+      "^@divergedev/remote-plugin-diverge$": "<rootDir>/../../packages/plugin-diverge/src/index.ts",
+      "^@divergedev/remote-plugin-diverge/(.*)$": "<rootDir>/../../packages/plugin-diverge/src/$1",
       "^@/(.*)$": "<rootDir>/$1"
     },
     "setupFiles": [

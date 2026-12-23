@@ -16,7 +16,7 @@ import { useTheme } from '@divergedev/remote-core';
 export default function InboxScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const activeCell = useSessionStore((s) => s.getActiveCell());
+  const activeCell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
   const { data: items = [], isLoading, isRefetching, refetch } = useActionInbox(50);
 
   if (Platform.OS !== 'web' && !activeCell) {

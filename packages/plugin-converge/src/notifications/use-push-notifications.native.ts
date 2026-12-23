@@ -124,6 +124,9 @@ export async function unregisterPushDeviceForCell(
   cell: CellConfig,
   timeoutMs: number = UNREGISTER_TIMEOUT_MS,
 ): Promise<void> {
+  if ((cell.plane ?? 'converge').trim().toLowerCase() !== 'converge') {
+    return;
+  }
   const cellUrl = cell.apiBaseUrl;
   unregisteringCells.add(cellUrl);
   const controller = new AbortController();
@@ -239,6 +242,9 @@ export function usePushNotifications(): void {
     if (!activeCell || !activeCellUrl || !principalId) {
       return;
     }
+    if ((activeCell.plane ?? 'converge').trim().toLowerCase() !== 'converge') {
+      return;
+    }
     if (!Device.isDevice) {
       return;
     }
@@ -287,6 +293,7 @@ export function usePushNotifications(): void {
         .getState()
         .pairedCells.filter(
           (c) =>
+            (c.plane ?? 'converge').trim().toLowerCase() === 'converge' &&
             !unregisteringCells.has(c.apiBaseUrl) &&
             (c.apiBaseUrl === cellSnapshot.apiBaseUrl || lastRegisteredTokenByCell.has(c.apiBaseUrl)),
         );

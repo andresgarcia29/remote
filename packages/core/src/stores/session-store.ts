@@ -26,6 +26,8 @@ export interface SessionState {
   markForegrounded: (atMs: number, requiresBiometrics: boolean) => void;
   setLastError: (err: ParsedConvergeError | null) => void;
   getActiveCell: () => CellConfig | null;
+  getCellsByPlane: (plane: string) => CellConfig[];
+  getActiveCellForPlane: (plane: string) => CellConfig | null;
 }
 
 export const useSessionStore = create<SessionState>((set, get) => ({
@@ -40,12 +42,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   addOrUpdateCell(cell, queryClient, activate = true) {
     const normRegion = cell.cellRegion.trim().toLowerCase();
+    const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
     const conflict = get().pairedCells.find(
-      (c) => c.apiBaseUrl !== cell.apiBaseUrl && c.cellRegion.trim().toLowerCase() === normRegion,
+      (c) =>
+        c.apiBaseUrl !== cell.apiBaseUrl &&
+        (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
+        c.cellRegion.trim().toLowerCase() === normRegion,
     );
     if (conflict) {
       throw new Error(
-        `Region "${normRegion}" is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
+        `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
       );
     }
     const existing = get().pairedCells.filter((c) => c.apiBaseUrl !== cell.apiBaseUrl);
@@ -78,7 +84,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         lastError: null,
       }));
     } else {
-      set({ pairedCells: nextCells });
+      set((s) => ({
+        pairedCells: nextCells,
+        lastError: s.lastError?.cellUrl === apiBaseUrl ? null : s.lastError,
+      }));
     }
   },
 
@@ -160,5 +169,24 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       return null;
     }
     return pairedCells.find((c) => c.apiBaseUrl === activeCellUrl) ?? null;
+  },
+
+  getCellsByPlane(plane) {
+    const target = plane.trim().toLowerCase();
+    return get().pairedCells.filter(
+      (c) => (c.plane ?? 'converge').trim().toLowerCase() === target,
+    );
+  },
+
+  getActiveCellForPlane(plane) {
+    const target = plane.trim().toLowerCase();
+    const active = get().getActiveCell();
+    if (active && (active.plane ?? 'converge').trim().toLowerCase() === target) {
+      return active;
+    }
+    return (
+      get().pairedCells.find((c) => (c.plane ?? 'converge').trim().toLowerCase() === target) ??
+      null
+    );
   },
 }));
