@@ -84,7 +84,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         lastError: null,
       }));
     } else {
-      set({ pairedCells: nextCells });
+      set((s) => ({
+        pairedCells: nextCells,
+        lastError: s.lastError?.cellUrl === apiBaseUrl ? null : s.lastError,
+      }));
     }
   },
 

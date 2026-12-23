@@ -15,6 +15,7 @@ function ConvergeSessionBanner() {
   const { data: identity, refetch } = useCallerIdentity();
   return (
     <SessionErrorBanner
+      plane="converge"
       sessionRefreshUrl={identity?.sessionRefreshUrl ?? ''}
       cellRegion={identity?.cellRegion ?? ''}
       onRefresh={() => refetch()}
@@ -36,5 +37,10 @@ export const convergePlugin: RemotePlugin = {
   deepLinkPrefixes: ['/inbox', '/missions', '/runs', '/floor', '/catalog', '/ops'],
   RootBridge: ConvergePushBridge,
   SessionBanner: ConvergeSessionBanner,
-  onCellUnpair: (cell) => unregisterPushDeviceForCell(cell),
+  onCellUnpair: async (cell) => {
+    if ((cell.plane ?? 'converge').trim().toLowerCase() !== 'converge') {
+      return;
+    }
+    await unregisterPushDeviceForCell(cell);
+  },
 };

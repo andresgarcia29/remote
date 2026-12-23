@@ -82,7 +82,7 @@ export function validateAuthDiscovery(
   }
   const rawPlane = doc.plane?.trim().toLowerCase();
   const isDiverge =
-    rawPlane === 'diverge' || (doc.oidcEnabled === true && Boolean(doc.issuerUrl));
+    rawPlane === 'diverge' || (!rawPlane && doc.oidcEnabled === true && Boolean(doc.issuerUrl));
   const plane = isDiverge ? 'diverge' : (rawPlane || 'converge');
 
   const rawIssuer = (doc.issuer ?? (isDiverge ? doc.issuerUrl : '') ?? '').trim();

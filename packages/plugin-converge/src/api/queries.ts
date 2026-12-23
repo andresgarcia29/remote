@@ -37,14 +37,8 @@ export function formatTimestamp(ts?: Timestamp): string {
 }
 
 export function useConvergeClient(): Client<typeof ConvergeService> | null {
-  const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
-  const pairedCells = useSessionStore((s) => s.pairedCells);
+  const cell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
   const setLastError = useSessionStore((s) => s.setLastError);
-
-  const cell = useMemo(
-    () => (activeCellUrl ? pairedCells.find((c) => c.apiBaseUrl === activeCellUrl) ?? null : null),
-    [activeCellUrl, pairedCells],
-  );
 
   return useMemo(() => {
     if (Platform.OS !== 'web' && !cell) {
@@ -52,10 +46,18 @@ export function useConvergeClient(): Client<typeof ConvergeService> | null {
     }
     const transport = createConvergeTransport(cell, {
       onUnauthorized: () => {
-        setLastError(parseConvergeError(new Error('UNAUTHENTICATED: Your session has expired.')));
+        setLastError({
+          ...parseConvergeError(new Error('UNAUTHENTICATED: Your session has expired.')),
+          cellUrl: cell?.apiBaseUrl,
+          plane: 'converge',
+        });
       },
       onRedirectBlocked: () => {
-        setLastError(parseConvergeError(new Error('REDIRECT_BLOCKED: Unexpected redirect from API endpoint.')));
+        setLastError({
+          ...parseConvergeError(new Error('REDIRECT_BLOCKED: Unexpected redirect from API endpoint.')),
+          cellUrl: cell?.apiBaseUrl,
+          plane: 'converge',
+        });
       },
     });
     return createClient(ConvergeService, transport);
@@ -63,9 +65,11 @@ export function useConvergeClient(): Client<typeof ConvergeService> | null {
 }
 
 function useCellQueryKeyPrefix(): [string, number] {
-  const activeCellUrl = useSessionStore((s) => s.activeCellUrl) ?? 'same-origin';
+  const convergeCellUrl = useSessionStore(
+    (s) => s.getActiveCellForPlane('converge')?.apiBaseUrl ?? 'same-origin',
+  );
   const sessionEpoch = useSessionStore((s) => s.sessionEpoch);
-  return [activeCellUrl, sessionEpoch];
+  return [convergeCellUrl, sessionEpoch];
 }
 
 export function useCallerIdentity() {
@@ -78,20 +82,29 @@ export function useCallerIdentity() {
     queryKey: ['identity', ...prefix],
     enabled: Boolean(client),
     queryFn: async () => {
-      const expectedCellUrl = useSessionStore.getState().activeCellUrl;
+      const expectedCellUrl =
+        useSessionStore.getState().getActiveCellForPlane('converge')?.apiBaseUrl ?? null;
       const expectedEpoch = useSessionStore.getState().sessionEpoch;
       try {
         const res = await client!.getCallerIdentity({});
         const cur = useSessionStore.getState();
-        if (cur.activeCellUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
+        const curConvergeUrl = cur.getActiveCellForPlane('converge')?.apiBaseUrl ?? null;
+        if (curConvergeUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
           setPrincipalId(res.identity?.id ?? null, expectedCellUrl, expectedEpoch);
-          setLastError(null);
+          if (!cur.lastError || (cur.lastError.plane ?? 'converge') === 'converge') {
+            setLastError(null);
+          }
         }
         return res.identity ?? null;
       } catch (err) {
         const cur = useSessionStore.getState();
-        if (cur.activeCellUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
-          setLastError(parseConvergeError(err));
+        const curConvergeUrl = cur.getActiveCellForPlane('converge')?.apiBaseUrl ?? null;
+        if (curConvergeUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
+          setLastError({
+            ...parseConvergeError(err),
+            cellUrl: expectedCellUrl ?? undefined,
+            plane: 'converge',
+          });
         }
         throw err;
       }
@@ -273,8 +286,9 @@ export function useConnectedOAuth() {
 }
 
 function useReportMutationError() {
+  const cellUrl = useSessionStore((s) => s.getActiveCellForPlane('converge')?.apiBaseUrl);
   const setLastError = useSessionStore((s) => s.setLastError);
-  return (err: unknown) => setLastError(parseConvergeError(err));
+  return (err: unknown) => setLastError({ ...parseConvergeError(err), cellUrl, plane: 'converge' });
 }
 
 export function useSetControlFlags() {

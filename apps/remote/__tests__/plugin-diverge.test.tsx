@@ -2,12 +2,15 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import {
+  authAdapter,
   createPluginRegistry,
   PluginSlots,
   RemoteAppProvider,
+  SessionErrorBanner,
   useSessionStore,
   validateAuthDiscovery,
 } from '@divergedev/remote-core';
+import { convergePlugin } from '@divergedev/remote-plugin-converge';
 import {
   divergePlugin,
   DivergeHubScreen,
@@ -190,6 +193,94 @@ describe('multi-plane discovery & session store', () => {
         'https://converge.example.com',
       ),
     ).toThrow(/mobileClientId/);
+
+    expect(() =>
+      validateAuthDiscovery(
+        {
+          plane: 'converge',
+          oidcEnabled: true,
+          issuerUrl: 'https://id.example.com',
+          cliClientId: 'should-not-fallback-for-explicit-converge',
+        },
+        'https://converge.example.com',
+      ),
+    ).toThrow(/Server URL is required/);
+
+    expect(() =>
+      validateAuthDiscovery(
+        {
+          plane: 'converge',
+          oidcEnabled: true,
+          issuer: 'https://id.example.com',
+          issuerUrl: 'https://id.example.com',
+          cliClientId: 'should-not-fallback-for-explicit-converge',
+        },
+        'https://converge.example.com',
+      ),
+    ).toThrow(/mobileClientId/);
+
+    expect(() =>
+      validateAuthDiscovery(
+        {
+          plane: 'converge',
+          oidcEnabled: true,
+          issuer: 'https://id.example.com',
+          issuerUrl: 'https://id.example.com',
+          mobileClientId: 'converge-mobile',
+        },
+        'https://converge.example.com',
+      ),
+    ).toThrow(/redirectUri/);
+  });
+
+  it('skips Converge push unregistration when unpairing a Diverge cell', async () => {
+    await expect(convergePlugin.onCellUnpair?.(DIVERGE_CELL)).resolves.toBeUndefined();
+  });
+
+  it('attributes Diverge session errors to the failing Diverge cell and clears on removal', async () => {
+    const qc = makeQueryClient();
+    const store = useSessionStore.getState();
+    store.addOrUpdateCell(CONVERGE_CELL, qc, true);
+    store.addOrUpdateCell(DIVERGE_CELL, qc, false);
+    const stepUpSpy = jest.spyOn(authAdapter, 'stepUp').mockResolvedValue(null);
+
+    useSessionStore.getState().setLastError({
+      kind: 'UNAUTHENTICATED',
+      code: 'UNAUTHENTICATED',
+      message: 'Your Diverge session has expired.',
+      cellUrl: DIVERGE_CELL.apiBaseUrl,
+      plane: 'diverge',
+      retryable: false,
+      requiresStepUp: true,
+      requiresPasskey: false,
+    });
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <SessionErrorBanner plane="converge" />
+          <SessionErrorBanner plane="diverge" />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getAllByText('Your Diverge session has expired.')).toHaveLength(1);
+    await fireEvent.press(screen.getByLabelText('Re-authenticate'));
+    expect(stepUpSpy).toHaveBeenCalledWith(DIVERGE_CELL);
+    stepUpSpy.mockRestore();
+
+    useSessionStore.getState().setLastError({
+      kind: 'UNAUTHENTICATED',
+      code: 'UNAUTHENTICATED',
+      message: 'Expired again.',
+      cellUrl: DIVERGE_CELL.apiBaseUrl,
+      plane: 'diverge',
+      retryable: false,
+      requiresStepUp: true,
+      requiresPasskey: false,
+    });
+    useSessionStore.getState().removeCell(DIVERGE_CELL.apiBaseUrl, qc);
+    expect(useSessionStore.getState().lastError).toBeNull();
   });
 
   it('allows coexisting converge and diverge cells in the same region', () => {
@@ -280,5 +371,65 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
     await fireEvent.press(screen.getByText('FinOps'));
     expect(screen.getByText('Spend & Savings')).toBeTruthy();
     expect(screen.getByText('team-alpha')).toBeTruthy();
+  });
+
+  it('shows query errors with retry instead of empty states', async () => {
+    const refetchEnvs = jest.fn(async () => ({}));
+    (useDivergeEnvironments as jest.Mock).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('permission denied'),
+      refetch: refetchEnvs,
+    });
+
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <DivergeHubScreen />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByText('No environments found.')).toBeNull();
+    expect(screen.getByText(/Failed to load environments: permission denied/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Retry loading environments'));
+    expect(refetchEnvs).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves newer guidance draft typed while a previous send is in flight', async () => {
+    let resolveGuide!: () => void;
+    const guideAsync = jest.fn(
+      () =>
+        new Promise<Record<string, never>>((resolve) => {
+          resolveGuide = () => resolve({});
+        }),
+    );
+    (useGuideDivergeTask as jest.Mock).mockReturnValue({ isPending: false, mutateAsync: guideAsync });
+
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <DivergeHubScreen />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    await fireEvent.press(screen.getByText('AgentTasks'));
+    const input = screen.getByLabelText('Guidance for task-fix-1');
+    await fireEvent.changeText(input, 'Draft A');
+    await fireEvent.press(screen.getByLabelText('Send guidance to task-fix-1'));
+    await fireEvent.changeText(input, 'Draft B');
+    resolveGuide();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByLabelText('Guidance for task-fix-1').props.value).toBe('Draft B');
   });
 });

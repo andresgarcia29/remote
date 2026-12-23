@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import {
   isSafeHttpUrl,
   openAuthUrl,
+  SessionErrorBanner,
   useTheme,
   type PluginRouteProps,
 } from '@divergedev/remote-core';
@@ -101,8 +102,43 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
   const groups = groupsQ.data?.previewGroups ?? [];
   const tasks = tasksQ.data?.tasks ?? [];
 
+  const renderQueryError = (label: string, error: unknown, onRetry: () => unknown) => (
+    <View
+      accessibilityRole="alert"
+      style={[
+        styles.alertCard,
+        styles.queryErrorRow,
+        { borderColor: theme.danger, backgroundColor: theme.surfaceAlt },
+      ]}
+    >
+      <Text style={{ color: theme.danger, fontSize: 13, flex: 1 }}>
+        Failed to load {label}: {error instanceof Error ? error.message : String(error)}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Retry loading ${label}`}
+        onPress={() => void onRetry()}
+        style={[styles.secondaryBtn, { borderColor: theme.danger }]}
+      >
+        <Text style={{ color: theme.danger, fontWeight: '600', fontSize: 12 }}>Retry</Text>
+      </Pressable>
+    </View>
+  );
+
+  const refetchAll = async () => {
+    await Promise.all([
+      clusterQ.refetch?.(),
+      costQ.refetch?.(),
+      envsQ.refetch?.(),
+      groupsQ.refetch?.(),
+      tasksQ.refetch?.(),
+    ]);
+  };
+
   return (
     <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.container}>
+      <SessionErrorBanner plane="diverge" onRefresh={refetchAll} />
+
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.headerRow}>
           <View style={styles.headerTitleWrap}>
@@ -125,6 +161,13 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
           ) : null}
         </View>
       </View>
+
+      {clusterQ.isError && !cluster
+        ? renderQueryError('cluster info', clusterQ.error, () => clusterQ.refetch?.())
+        : null}
+      {activeTab !== 'finops' && costQ.isError && !cost
+        ? renderQueryError('cost summary', costQ.error, () => costQ.refetch?.())
+        : null}
 
       {actionError ? (
         <View
@@ -167,7 +210,10 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
       {activeTab === 'environments' ? (
         <View style={styles.section}>
           {envsQ.isLoading ? <ActivityIndicator color={theme.primary} /> : null}
-          {!envsQ.isLoading && envs.length === 0 ? (
+          {envsQ.isError
+            ? renderQueryError('environments', envsQ.error, () => envsQ.refetch?.())
+            : null}
+          {!envsQ.isLoading && !envsQ.isError && envsQ.data !== undefined && envs.length === 0 ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>No environments found.</Text>
           ) : null}
           {envs.map((env) => {
@@ -243,7 +289,10 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
       {activeTab === 'previews' ? (
         <View style={styles.section}>
           {groupsQ.isLoading ? <ActivityIndicator color={theme.primary} /> : null}
-          {!groupsQ.isLoading && groups.length === 0 ? (
+          {groupsQ.isError
+            ? renderQueryError('PreviewGroups', groupsQ.error, () => groupsQ.refetch?.())
+            : null}
+          {!groupsQ.isLoading && !groupsQ.isError && groupsQ.data !== undefined && groups.length === 0 ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>No PreviewGroups found.</Text>
           ) : null}
           {groups.map((grp) => (
@@ -290,7 +339,10 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
       {activeTab === 'tasks' ? (
         <View style={styles.section}>
           {tasksQ.isLoading ? <ActivityIndicator color={theme.primary} /> : null}
-          {!tasksQ.isLoading && tasks.length === 0 ? (
+          {tasksQ.isError
+            ? renderQueryError('AgentTasks', tasksQ.error, () => tasksQ.refetch?.())
+            : null}
+          {!tasksQ.isLoading && !tasksQ.isError && tasksQ.data !== undefined && tasks.length === 0 ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>No AgentTasks found.</Text>
           ) : null}
           {tasks.map((task) => {
@@ -368,12 +420,15 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                     disabled={!guideText.trim() || guideTask.isPending}
                     onPress={() =>
                       void runAction(async () => {
+                        const submittedText = guideText;
                         await guideTask.mutateAsync({
                           namespace: task.namespace,
                           name: task.name,
-                          message: guideText,
+                          message: submittedText,
                         });
-                        setGuideTextByKey((prev) => ({ ...prev, [key]: '' }));
+                        setGuideTextByKey((prev) =>
+                          (prev[key] ?? '') === submittedText ? { ...prev, [key]: '' } : prev,
+                        );
                       })
                     }
                     style={[
@@ -396,7 +451,10 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
       {activeTab === 'finops' ? (
         <View style={styles.section}>
           {costQ.isLoading ? <ActivityIndicator color={theme.primary} /> : null}
-          {!costQ.isLoading && !cost ? (
+          {costQ.isError
+            ? renderQueryError('cost summary', costQ.error, () => costQ.refetch?.())
+            : null}
+          {!costQ.isLoading && !costQ.isError && !cost ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>No cost summary available.</Text>
           ) : null}
           {cost ? (
@@ -489,6 +547,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 8,
     padding: 10,
+  },
+  queryErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
   headerRow: {
     flexDirection: 'row',

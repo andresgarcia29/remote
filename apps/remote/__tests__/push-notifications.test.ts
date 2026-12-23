@@ -374,4 +374,11 @@ describe('usePushNotifications native lifecycle', () => {
     });
     expect(mockPush).not.toHaveBeenCalled();
   });
+
+  test('does not send stored Converge push deviceId when unregistering a Diverge cell', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue('00000000-0000-4000-8000-000000000001');
+    const divergeCell = { ...US_CELL, id: 'https://diverge.example.com', plane: 'diverge', apiBaseUrl: 'https://diverge.example.com' };
+    await unregisterPushDeviceForCell(divergeCell);
+    expect(mockUnregisterPushDevice).not.toHaveBeenCalled();
+  });
 });
