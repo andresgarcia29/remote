@@ -62,7 +62,9 @@ export function parsePairingInput(raw: string, opts: PairingValidationOptions = 
     const region = typeof obj.region === 'string' && obj.region.trim() ? obj.region.trim().toLowerCase() : undefined;
     const displayName =
       typeof obj.displayName === 'string' && obj.displayName.trim() ? obj.displayName.trim() : undefined;
-    return { apiUrl, webUrl, region, displayName };
+    const plane =
+      typeof obj.plane === 'string' && obj.plane.trim() ? obj.plane.trim().toLowerCase() : undefined;
+    return { plane, apiUrl, webUrl, region, displayName };
   }
 
   return {
@@ -78,8 +80,14 @@ export function validateAuthDiscovery(
   if (!doc || typeof doc !== 'object') {
     throw new Error('Invalid /auth/config response.');
   }
-  const issuer = normalizeOriginUrl(doc.issuer, opts);
-  const mobileClientId = (doc.mobileClientId ?? '').trim();
+  const rawPlane = doc.plane?.trim().toLowerCase();
+  const isDiverge =
+    rawPlane === 'diverge' || (doc.oidcEnabled === true && Boolean(doc.issuerUrl));
+  const plane = isDiverge ? 'diverge' : (rawPlane || 'converge');
+
+  const rawIssuer = (doc.issuer ?? (isDiverge ? doc.issuerUrl : '') ?? '').trim();
+  const issuer = normalizeOriginUrl(rawIssuer, opts);
+  const mobileClientId = (doc.mobileClientId ?? (isDiverge ? doc.cliClientId : '') ?? '').trim();
   if (!mobileClientId) {
     throw new Error('/auth/config is missing mobileClientId.');
   }
@@ -87,7 +95,9 @@ export function validateAuthDiscovery(
   const apiBaseUrl = doc.apiBaseUrl ? normalizeOriginUrl(doc.apiBaseUrl, opts) : normalizeOriginUrl(fallbackApiBaseUrl, opts);
   const webBaseUrl = doc.webBaseUrl ? normalizeOriginUrl(doc.webBaseUrl, opts) : apiBaseUrl;
 
-  const rawRedirect = (doc.redirectUri ?? '').trim();
+  const rawRedirect = (
+    doc.redirectUri ?? (isDiverge ? `${apiBaseUrl}/auth/mobile/callback` : '')
+  ).trim();
   if (!rawRedirect) {
     throw new Error('/auth/config is missing redirectUri.');
   }
@@ -122,6 +132,7 @@ export function validateAuthDiscovery(
 
   return {
     id: apiBaseUrl,
+    plane,
     apiBaseUrl,
     webBaseUrl,
     universalLinkHost,
@@ -154,6 +165,7 @@ export async function discoverCellConfig(
   const cfg = validateAuthDiscovery(
     {
       ...doc,
+      plane: doc.plane ?? payload.plane,
       apiBaseUrl: doc.apiBaseUrl ?? apiBaseUrl,
       webBaseUrl: doc.webBaseUrl ?? payload.webUrl,
       cellRegion: doc.cellRegion ?? payload.region,

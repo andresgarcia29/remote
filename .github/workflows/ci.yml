@@ -24,14 +24,14 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install workspace dependencies
         run: npm ci --legacy-peer-deps
-      - name: Check remote Converge protobuf drift
+      - name: Check remote protobuf drift (converge + diverge)
         run: |
           node scripts/gen-protos.mjs --remote
-          status="$(git status --porcelain --untracked-files=all -- packages/plugin-converge/src/gen/)"
+          status="$(git status --porcelain --untracked-files=all -- packages/plugin-converge/src/gen/ packages/plugin-diverge/src/gen/)"
           if [ -n "${status}" ]; then
-            echo "Generated Converge protobuf output is out of date:" >&2
+            echo "Generated protobuf output is out of date:" >&2
             printf '%s\n' "${status}" >&2
-            git diff -- packages/plugin-converge/src/gen/ >&2
+            git diff -- packages/plugin-converge/src/gen/ packages/plugin-diverge/src/gen/ >&2
             exit 1
           fi
       - name: Typecheck, unit tests, and property tests

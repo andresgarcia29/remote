@@ -9,8 +9,10 @@ divergedev/remote
 ├── packages/
 │   ├── core/                # @divergedev/remote-core — plugin SDK, auth/PKCE, pairing,
 │   │                        #   SessionStore, transport factory, theme, QR, PrivacyVeil
-│   └── plugin-converge/     # @divergedev/remote-plugin-converge — Converge Missions,
-│                            #   Runs, Approvals, Stage 2 zero-PII push, Studio screens
+│   ├── plugin-converge/     # @divergedev/remote-plugin-converge — Converge Missions,
+│   │                        #   Runs, Approvals, Stage 2 zero-PII push, Studio screens
+│   └── plugin-diverge/      # @divergedev/remote-plugin-diverge — Diverge Environments,
+│                            #   PreviewGroups, AgentTasks, FinOps, cross-plane slots
 └── apps/
     └── remote/              # @divergedev/remote — thin Expo host shell composing plugins
 ```
@@ -24,14 +26,15 @@ divergedev/remote
 Schemas remain owned by their respective control-plane repos (no separate `protos` repo):
 
 ```bash
-# Uses ../converge/proto when present locally, otherwise pinned tag v0.29.1
+# Uses ../converge/proto and ../diverge/api/proto when present locally;
+# otherwise pinned tags v0.29.1 (converge) and v0.42.0 (diverge)
 npm run gen:protos
 
-# Force remote pinned git tag (used in CI)
+# Force remote pinned git tags (used in CI)
 npm run gen:protos:remote
 
-# Override tag or source explicitly
-CONVERGE_PROTO_TAG=v0.29.1 npm run gen:protos:remote
+# Override tags or sources explicitly
+CONVERGE_PROTO_TAG=v0.29.1 DIVERGE_PROTO_TAG=v0.42.0 npm run gen:protos:remote
 ```
 
 ## Quick Commands

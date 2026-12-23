@@ -1,5 +1,9 @@
 export interface AuthDiscoveryDocument {
-  issuer: string;
+  plane?: string;
+  oidcEnabled?: boolean;
+  providerName?: string;
+  issuer?: string;
+  issuerUrl?: string;
   mobileClientId?: string;
   cliClientId?: string;
   scopes?: string[];
@@ -42,6 +46,7 @@ export interface TokenSet {
 }
 
 export interface PairingPayload {
+  plane?: string;
   apiUrl: string;
   webUrl?: string;
   region?: string;
