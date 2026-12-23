@@ -3,6 +3,25 @@ import React from 'react';
 import OpsScreen from '@divergedev/remote-plugin-converge/screens/OpsScreen';
 
 const mockSubmitMutateAsync = jest.fn();
+const mockOptions: { current: unknown } = { current: null };
+const flashAndPro = {
+  defaultModel: 'Gemini 3.8 Flash (Low)',
+  defaultBudgetCentsUsd: 1500,
+  models: [
+    {
+      id: 'flash',
+      label: 'Gemini 3.8 Flash',
+      driver: 'agy',
+      efforts: ['Low', 'Medium', 'High'].map((e) => ({ label: e, model: `Gemini 3.8 Flash (${e})` })),
+    },
+    {
+      id: 'pro',
+      label: 'Gemini 3.1 Pro',
+      driver: 'agy',
+      efforts: ['Low', 'High'].map((e) => ({ label: e, model: `Gemini 3.1 Pro (${e})` })),
+    },
+  ],
+};
 const noopMutation = () => ({ mutateAsync: jest.fn(async () => ({})), isPending: false });
 
 jest.mock('expo-router', () => ({
@@ -22,11 +41,16 @@ jest.mock('@divergedev/remote-plugin-converge/api/queries', () => {
           canResetCanary: true,
           canVerifyAudit: true,
           canSubmitTask: true,
+          maxBudgetCentsUsd: 1500,
           interactiveWebSession: true,
           elevationHints: {},
         },
       },
     }),
+    useCatalogRepos: (query: string) => ({
+      data: query ? [{ repoPath: 'org/service', team: 'platform', tenantId: '', dataRegion: 'us' }] : [],
+    }),
+    useWorkOrderOptions: () => ({ data: mockOptions.current, isError: !mockOptions.current }),
     useConnectedOAuth: () => ({ data: { accounts: [], availableConnectors: [], dataRegion: 'us' }, refetch: jest.fn() }),
     useControlFlags: () => ({ data: { paused: false, autoMergePaused: false } }),
     useExplainAuthz: noopMutation,
@@ -43,6 +67,7 @@ jest.mock('@divergedev/remote-plugin-converge/api/queries', () => {
 describe('OpsScreen work-order runId idempotency and rotation', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockOptions.current = flashAndPro;
   });
 
   it('retains runId on identical retry after failure and rotates on edit or success', async () => {
@@ -101,5 +126,73 @@ describe('OpsScreen work-order runId idempotency and rotation', () => {
     const nextOrderRunId = (mockSubmitMutateAsync.mock.calls[4]?.[0] as { runId: string }).runId;
     expect(nextOrderRunId).toMatch(/^run-/);
     expect(nextOrderRunId).not.toBe(succeededRunId);
+  });
+});
+
+describe('OpsScreen work-order model and budget', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockOptions.current = flashAndPro;
+    mockSubmitMutateAsync.mockResolvedValue({ workflowId: 'wf-1' });
+  });
+
+  const renderFilled = async () => {
+    const screen = await render(<OpsScreen />);
+    await fireEvent.changeText(screen.getByPlaceholderText('Repository path'), 'org/ser');
+    await fireEvent.press(screen.getByRole('button', { name: 'Use repository org/service' }));
+    await fireEvent.changeText(screen.getByPlaceholderText('Intent summary'), 'Add tests');
+    return screen;
+  };
+  const submitted = () => mockSubmitMutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
+
+  it('sends the defaults, and the repository fills in the team and region', async () => {
+    const screen = await renderFilled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Submit Work Order' }));
+    expect(submitted()).toMatchObject({
+      repoPath: 'org/service',
+      team: 'platform',
+      dataRegion: 'us',
+      driver: 'agy',
+      model: 'Gemini 3.8 Flash (Low)',
+      budgetCentsUsd: 1500,
+    });
+  });
+
+  it('keeps the effort when the model changes, or falls back to the first one', async () => {
+    const screen = await renderFilled();
+    await fireEvent.press(screen.getByRole('radio', { name: 'High' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Gemini 3.1 Pro' }));
+    expect(screen.getByRole('radio', { name: 'High' }).props.accessibilityState.checked).toBe(true);
+    expect(screen.queryByRole('radio', { name: 'Medium' })).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Work order budget limit in US dollars'), '7.50');
+    await fireEvent.press(screen.getByRole('button', { name: 'Submit Work Order' }));
+    expect(submitted()).toMatchObject({ model: 'Gemini 3.1 Pro (High)', budgetCentsUsd: 750 });
+  });
+
+  it.each([
+    ['20', 'Your role allows up to $15 per task.'],
+    ['abc', 'Enter an amount in US dollars, for example 15 or 7.50.'],
+    ['0', 'Enter an amount in US dollars, for example 15 or 7.50.'],
+  ])('refuses a budget of %s', async (budget, message) => {
+    const screen = await renderFilled();
+    await fireEvent.changeText(screen.getByLabelText('Work order budget limit in US dollars'), budget);
+    expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByRole('button', { name: 'Submit Work Order' }));
+    expect(mockSubmitMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('sends no model or budget for a codemod', async () => {
+    const screen = await renderFilled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Advanced options' }));
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Codemod Only' }));
+    expect(screen.queryByRole('radio', { name: 'Gemini 3.8 Flash' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Submit Work Order' }));
+    expect(submitted()).toMatchObject({ codemodOnly: true, driver: '', model: '', budgetCentsUsd: 0 });
+  });
+
+  it('says so when the model list cannot be loaded', async () => {
+    mockOptions.current = null;
+    const screen = await renderFilled();
+    expect(screen.getByText('The model list could not be loaded, so an agent cannot be selected.')).toBeTruthy();
   });
 });
