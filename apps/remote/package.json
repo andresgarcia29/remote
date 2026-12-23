@@ -1,0 +1,43 @@
+{
+  "name": "@divergedev/remote",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "test": "jest --maxWorkers=2",
+    "test:properties": "node --test __tests__/properties.hegel.mts",
+    "build:web": "EXPO_NO_BUNDLE_SPLITTING=1 expo export --platform web --output-dir dist-web && node ../../scripts/post-export-web.mjs dist-web",
+    "build:ios": "expo export --platform ios --output-dir dist-ios",
+    "build:android": "expo export --platform android --output-dir dist-android"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|react-navigation|@react-navigation/.*|@connectrpc|@bufbuild|zustand|uqr|@divergedev)"
+    ],
+    "moduleNameMapper": {
+      "^@divergedev/remote-core$": "<rootDir>/../../packages/core/src/index.ts",
+      "^@divergedev/remote-core/(.*)$": "<rootDir>/../../packages/core/src/$1",
+      "^@divergedev/remote-plugin-converge$": "<rootDir>/../../packages/plugin-converge/src/index.ts",
+      "^@divergedev/remote-plugin-converge/(.*)$": "<rootDir>/../../packages/plugin-converge/src/$1",
+      "^@/(.*)$": "<rootDir>/$1"
+    },
+    "setupFiles": [
+      "./__mocks__/jest.setup.ts"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/dist-web/",
+      "/dist-ios/",
+      "/dist-android/",
+      "\\.hegel\\.mts$"
+    ],
+    "testTimeout": 30000
+  }
+}

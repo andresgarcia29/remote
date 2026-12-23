@@ -11,22 +11,45 @@ const BANNED_DEP_PATTERNS = [
   'crashlytics',
 ];
 
-const appRoot = path.resolve(import.meta.dirname, '..');
-const outDir = path.resolve(appRoot, process.argv[2] || 'dist-web');
-const publicDir = path.join(appRoot, 'public');
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const targetArg = process.argv[2] || 'apps/remote/dist-web';
+const outDir = path.resolve(process.cwd(), targetArg);
+const appDir = path.resolve(outDir, '..');
+const publicDir = path.join(appDir, 'public');
 
 function fail(msg) {
   console.error(`[post-export-web] ERROR: ${msg}`);
   process.exit(1);
 }
 
-// 1. Hard-ban prohibited dependencies (zero OTA, zero disk query cache, zero 3P telemetry).
-const pkgJson = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
-const allDeps = { ...pkgJson.dependencies, ...pkgJson.devDependencies };
-for (const dep of Object.keys(allDeps)) {
-  for (const banned of BANNED_DEP_PATTERNS) {
-    if (dep.toLowerCase().includes(banned)) {
-      fail(`banned dependency detected in package.json: ${dep}`);
+// 1. Hard-ban prohibited dependencies across root, packages/*, and apps/*.
+function collectPackageJsons(root) {
+  const results = [path.join(root, 'package.json')];
+  for (const group of ['packages', 'apps']) {
+    const groupDir = path.join(root, group);
+    if (!fs.existsSync(groupDir)) {
+      continue;
+    }
+    for (const entry of fs.readdirSync(groupDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const pkgPath = path.join(groupDir, entry.name, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+          results.push(pkgPath);
+        }
+      }
+    }
+  }
+  return results;
+}
+
+for (const pkgPath of collectPackageJsons(repoRoot)) {
+  const pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  const allDeps = { ...pkgJson.dependencies, ...pkgJson.devDependencies };
+  for (const dep of Object.keys(allDeps)) {
+    for (const banned of BANNED_DEP_PATTERNS) {
+      if (dep.toLowerCase().includes(banned)) {
+        fail(`banned dependency detected in ${path.relative(repoRoot, pkgPath)}: ${dep}`);
+      }
     }
   }
 }
@@ -41,6 +64,10 @@ if (jsFiles.length !== 1) {
   fail(`expected exactly 1 web JS bundle (EXPO_NO_BUNDLE_SPLITTING=1), found ${jsFiles.length}: ${jsFiles.join(', ')}`);
 }
 const bundleRelPath = `_expo/static/js/web/${jsFiles[0]}`;
+const bundleContent = fs.readFileSync(path.join(webJsDir, jsFiles[0]), 'utf8');
+if (bundleContent.includes('localStorage')) {
+  fail(`web bundle ${bundleRelPath} must not reference localStorage (Zero Browser Storage invariant)`);
+}
 
 // 3. Remove source maps so they cannot be embedded or served.
 function removeMaps(dir) {
@@ -91,4 +118,4 @@ if (!html.includes('name="color-scheme" content="light dark"')) {
 }
 
 fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
-console.log(`[post-export-web] OK: ${bundleRelPath} (rnw-empty.css=0B, strict CSP checks passed)`);
+console.log(`[post-export-web] OK: ${bundleRelPath} (rnw-empty.css=0B, zero localStorage, strict CSP checks passed)`);

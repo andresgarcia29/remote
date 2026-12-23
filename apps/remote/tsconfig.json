@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "strict": true,
+    "types": ["jest"],
+    "paths": {
+      "@/*": ["./*"],
+      "@divergedev/remote-core": ["../../packages/core/src/index.ts"],
+      "@divergedev/remote-core/*": ["../../packages/core/src/*"],
+      "@divergedev/remote-plugin-converge": ["../../packages/plugin-converge/src/index.ts"],
+      "@divergedev/remote-plugin-converge/*": ["../../packages/plugin-converge/src/*"]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist-web",
+    "dist-ios",
+    "dist-android"
+  ]
+}

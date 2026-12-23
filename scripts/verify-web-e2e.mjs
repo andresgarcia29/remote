@@ -6,12 +6,13 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const scriptDir = import.meta.dirname;
-const repoRoot = path.resolve(scriptDir, '..', '..');
+const repoRoot = path.resolve(scriptDir, '..');
 
 function resolvePlaywrightModules() {
   const candidates = [
     process.env.PLAYWRIGHT_NODE_MODULES,
     path.resolve(scriptDir, '..', 'node_modules'),
+    path.resolve(scriptDir, '..', 'apps', 'remote', 'node_modules'),
   ].filter(Boolean);
 
   for (const dir of candidates) {
@@ -33,7 +34,7 @@ const { playwright, AxeBuilder } = resolvePlaywrightModules();
 const UI_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'";
 
-const distDir = path.resolve(process.argv[2] || path.resolve(repoRoot, 'pkg/api/ui/dist'));
+const distDir = path.resolve(process.argv[2] || path.resolve(repoRoot, 'apps', 'remote', 'dist-web'));
 const engineName = process.argv[3] || 'chromium';
 
 // Minimal zero-dependency protobuf wire encoder

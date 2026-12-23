@@ -1,0 +1,137 @@
+name: Mobile iOS Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Xcode build configuration
+        type: choice
+        options:
+          - Release
+          - Debug
+        default: Release
+      app_name:
+        description: Display name passed as REMOTE_APP_NAME
+        type: string
+        default: Diverge Remote
+      ios_bundle_id:
+        description: iOS bundle identifier passed as REMOTE_IOS_BUNDLE_ID
+        type: string
+        default: io.divergedev.remote
+      associated_domain:
+        description: Optional host serving /.well-known/apple-app-site-association
+        type: string
+        default: ""
+      aps_environment:
+        description: iOS aps-environment entitlement
+        type: choice
+        options:
+          - development
+          - production
+        default: development
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      REMOTE_APP_NAME: ${{ inputs.app_name }}
+      REMOTE_IOS_BUNDLE_ID: ${{ inputs.ios_bundle_id }}
+      REMOTE_ASSOCIATED_DOMAIN: ${{ inputs.associated_domain }}
+      REMOTE_IOS_APS_ENVIRONMENT: ${{ inputs.aps_environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Prebuild iOS native project
+        working-directory: apps/remote
+        run: npx expo prebuild --platform ios --clean --no-install
+      - name: Install CocoaPods
+        working-directory: apps/remote/ios
+        run: LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 pod install
+      - name: Verify iOS security and entitlement invariants
+        run: |
+          set -eu
+          workspace="$(find apps/remote/ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          if [ -z "${workspace}" ]; then
+            echo "No .xcworkspace found in apps/remote/ios" >&2
+            exit 1
+          fi
+          scheme="$(basename "${workspace}" .xcworkspace)"
+          plist="apps/remote/ios/${scheme}/Info.plist"
+          entitlements="apps/remote/ios/${scheme}/${scheme}.entitlements"
+
+          if /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "${plist}" >/dev/null 2>&1; then
+            echo "Unexpected NSMicrophoneUsageDescription found in ${plist}" >&2
+            exit 1
+          fi
+
+          if grep -qE '(EXUpdates|expo-updates)' apps/remote/ios/Podfile.lock; then
+            echo "Unexpected expo-updates / EXUpdates dependency found in apps/remote/ios/Podfile.lock" >&2
+            exit 1
+          fi
+
+          actual_aps="$(/usr/libexec/PlistBuddy -c "Print :aps-environment" "${entitlements}")"
+          if [ "${actual_aps}" != "${REMOTE_IOS_APS_ENVIRONMENT}" ]; then
+            echo "Expected aps-environment=${REMOTE_IOS_APS_ENVIRONMENT}, got ${actual_aps}" >&2
+            exit 1
+          fi
+
+          if [ -n "${REMOTE_ASSOCIATED_DOMAIN}" ]; then
+            /usr/libexec/PlistBuddy -c "Print :com.apple.developer.associated-domains" "${entitlements}" \
+              | grep -Fq "applinks:${REMOTE_ASSOCIATED_DOMAIN}"
+          fi
+      - name: Build iOS Simulator app
+        env:
+          CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          set -eu
+          workspace="$(find apps/remote/ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          if [ -z "${workspace}" ]; then
+            echo "No .xcworkspace found in apps/remote/ios" >&2
+            exit 1
+          fi
+          scheme="$(basename "${workspace}" .xcworkspace)"
+          xcodebuild -version
+          xcodebuild \
+            -workspace "${workspace}" \
+            -scheme "${scheme}" \
+            -configuration "${CONFIGURATION}" \
+            -sdk iphonesimulator \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            SWIFT_VERSION=5.0 \
+            -derivedDataPath "${RUNNER_TEMP}/ios-dd" \
+            build
+      - name: Package and checksum simulator artifact
+        env:
+          CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          set -eu
+          products_dir="${RUNNER_TEMP}/ios-dd/Build/Products/${CONFIGURATION}-iphonesimulator"
+          app_path="$(find "${products_dir}" -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -z "${app_path}" ]; then
+            echo "No .app bundle found in ${products_dir}" >&2
+            exit 1
+          fi
+          out_dir="${RUNNER_TEMP}/out"
+          rm -rf "${out_dir}"
+          mkdir -p "${out_dir}"
+          archive_name="remote-ios-simulator-${CONFIGURATION}.tar.gz"
+          tar -C "$(dirname "${app_path}")" -czf "${out_dir}/${archive_name}" "$(basename "${app_path}")"
+          (cd "${out_dir}" && shasum -a 256 "${archive_name}" > sha256sums.txt)
+      - name: Upload iOS Simulator build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: remote-ios-simulator-${{ inputs.configuration }}
+          path: ${{ runner.temp }}/out/*
+          retention-days: 14

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install workspace dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Check remote Converge protobuf drift
+        run: |
+          node scripts/gen-protos.mjs --remote
+          status="$(git status --porcelain --untracked-files=all -- packages/plugin-converge/src/gen/)"
+          if [ -n "${status}" ]; then
+            echo "Generated Converge protobuf output is out of date:" >&2
+            printf '%s\n' "${status}" >&2
+            git diff -- packages/plugin-converge/src/gen/ >&2
+            exit 1
+          fi
+      - name: Typecheck, unit tests, and property tests
+        run: |
+          npm run typecheck
+          npm test -- --ci
+          npm run test:properties
+      - name: Build web bundle and package tarball
+        run: |
+          npm run build:web
+          npm run package:web
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Verify strict-CSP, zero-storage, and WCAG 2.2 AA E2E
+        run: |
+          node scripts/verify-web-e2e.mjs apps/remote/dist-web chromium
+          node scripts/verify-web-e2e.mjs apps/remote/dist-web webkit

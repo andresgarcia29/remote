@@ -1,0 +1,12 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@divergedev/remote-core": ["./packages/core/src/index.ts"],
+      "@divergedev/remote-core/*": ["./packages/core/src/*"],
+      "@divergedev/remote-plugin-converge": ["./packages/plugin-converge/src/index.ts"],
+      "@divergedev/remote-plugin-converge/*": ["./packages/plugin-converge/src/*"]
+    }
+  }
+}

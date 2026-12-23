@@ -1,0 +1,9 @@
+import type { RemotePlugin } from '@divergedev/remote-core';
+import { convergePlugin } from '@divergedev/remote-plugin-converge';
+
+/**
+ * Compile-time plugin registry for the OSS Diverge Remote app.
+ * Private wrapper apps compose their own plugin list (e.g. OSS plugins + private extensions)
+ * without runtime-downloaded JS bundles.
+ */
+export const defaultPlugins: RemotePlugin[] = [convergePlugin];
