@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useTheme } from '@divergedev/remote-core';
+import { useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 
 export interface SaveRuleInput {
   missionId: string;
@@ -18,7 +18,7 @@ export interface SaveRuleDialogProps {
   workflowId?: string;
   defaultRepo?: string;
   loading: boolean;
-  onSubmit: (input: SaveRuleInput) => Promise<void>;
+  onSubmit: (input: SaveRuleInput) => Promise<boolean | void>;
   onCancel: () => void;
 }
 
@@ -48,7 +48,7 @@ export function SaveRuleDialog({
     if (!title.trim() || !ruleMarkdown.trim()) {
       return;
     }
-    await onSubmit({
+    const ok = await onSubmit({
       missionId,
       workflowId,
       title: title.trim(),
@@ -57,9 +57,11 @@ export function SaveRuleDialog({
       ruleMarkdown: ruleMarkdown.trim(),
       rationale: rationale.trim(),
     });
-    setTitle('');
-    setRuleMarkdown('');
-    setRationale('');
+    if (ok !== false) {
+      setTitle('');
+      setRuleMarkdown('');
+      setRationale('');
+    }
   };
 
   return (
@@ -89,6 +91,7 @@ export function SaveRuleDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Rule Title</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={title}
               onChangeText={setTitle}
               accessibilityLabel="Rule title"
@@ -134,6 +137,7 @@ export function SaveRuleDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Rationale</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={rationale}
               onChangeText={setRationale}
               accessibilityLabel="Rule rationale"
@@ -142,6 +146,7 @@ export function SaveRuleDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Rule Markdown</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={ruleMarkdown}
               onChangeText={setRuleMarkdown}
               multiline

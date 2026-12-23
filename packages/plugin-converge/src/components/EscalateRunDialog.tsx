@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useTheme } from '@divergedev/remote-core';
+import { useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 
 export interface EscalateRunInput {
   workflowId: string;
@@ -13,7 +13,7 @@ export interface EscalateRunDialogProps {
   open: boolean;
   workflowId: string;
   loading: boolean;
-  onSubmit: (input: EscalateRunInput) => Promise<void>;
+  onSubmit: (input: EscalateRunInput) => Promise<boolean | void>;
   onCancel: () => void;
 }
 
@@ -41,13 +41,15 @@ export function EscalateRunDialog({
       return;
     }
     const parsedTopUp = Number.parseInt(budgetTopUp, 10);
-    await onSubmit({
+    const ok = await onSubmit({
       workflowId,
       targetRungId,
       budgetTopUpCentsUsd: Number.isFinite(parsedTopUp) && parsedTopUp > 0 ? parsedTopUp : 0,
       reason: reason.trim(),
     });
-    setReason('');
+    if (ok !== false) {
+      setReason('');
+    }
   };
 
   return (
@@ -112,6 +114,7 @@ export function EscalateRunDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Escalation Reason</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={reason}
               onChangeText={setReason}
               placeholder="Explain why higher rung is needed"

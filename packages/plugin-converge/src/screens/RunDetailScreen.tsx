@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { isSafeHttpUrl, PluginSlots } from '@divergedev/remote-core';
+import { isSafeHttpUrl, PluginSlots, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 import {
   formatTimestamp,
   useAbortTask,
@@ -599,6 +599,7 @@ export default function RunWorkbenchScreen() {
             <View style={styles.artifactField}>
               <Text style={[styles.meta, { color: theme.text }]}>Artifact ID (PNG/WebP only)</Text>
               <TextInput
+                {...ZERO_PHI_TEXT_INPUT_PROPS}
                 value={artifactIdInput}
                 onChangeText={setArtifactIdInput}
                 autoCapitalize="none"
@@ -622,6 +623,7 @@ export default function RunWorkbenchScreen() {
             <View style={styles.artifactField}>
               <Text style={[styles.meta, { color: theme.text }]}>Design Spec ID (PNG/WebP)</Text>
               <TextInput
+                {...ZERO_PHI_TEXT_INPUT_PROPS}
                 value={designIdInput}
                 onChangeText={setDesignIdInput}
                 placeholder="design-spec-shot"
@@ -716,8 +718,10 @@ export default function RunWorkbenchScreen() {
             const res = await proposeRule.mutateAsync(input);
             setRuleResult(res);
             setRuleDlgOpen(false);
+            return true;
           } catch {
             // Keep dialog open; error is surfaced via SessionErrorBanner.
+            return false;
           }
         }}
       />
@@ -732,8 +736,10 @@ export default function RunWorkbenchScreen() {
             const res = await escalateRun.mutateAsync(input);
             setEscalateResult(res);
             setEscalateDlgOpen(false);
+            return true;
           } catch {
             // Keep dialog open; error is surfaced via SessionErrorBanner.
+            return false;
           }
         }}
       />
